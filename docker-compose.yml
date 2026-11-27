@@ -1,0 +1,10 @@
+services:
+  mandiledger:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - mandi_data:/data
+
+volumes:
+  mandi_data:
