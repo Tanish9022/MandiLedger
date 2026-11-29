@@ -39,9 +39,9 @@ export async function renderReview(root) {
               ${(l.candidates || []).map((c) => `
                 <button class="chip-btn" data-pick-lot="${esc(l.lot)}" data-pick-farmer="${esc(c.name)}">${esc(c.name)} (${esc(c.village)})</button>
               `).join("")}
-              ${(l.issues || []).some((i) => i === "credit_limit" || i === "unknown_buyer") ? `
+              ${(l.issues || []).some((i) => i === "credit_limit" || i === "unknown_buyer" || i === "negative_payout") ? `
                 <button class="btn" data-approve-lot="${esc(l.lot)}">
-                  ${l.issues.includes("credit_limit") ? "Approve credit limit" : "Approve unknown buyer"}
+                  ${l.issues.includes("credit_limit") ? "Approve credit limit" : l.issues.includes("negative_payout") ? "Approve advance > gross" : "Approve unknown buyer"}
                 </button>
               ` : ""}
             </div>
@@ -72,15 +72,25 @@ export async function renderReview(root) {
 
   root.querySelectorAll("[data-pick-lot]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      await api.confirm(btn.getAttribute("data-pick-lot"), btn.getAttribute("data-pick-farmer"), false);
-      renderReview(root);
+      btn.disabled = true;
+      try {
+        await api.confirm(btn.getAttribute("data-pick-lot"), btn.getAttribute("data-pick-farmer"), false);
+        renderReview(root);
+      } catch {
+        btn.disabled = false;
+      }
     });
   });
 
   root.querySelectorAll("[data-approve-lot]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      await api.confirm(btn.getAttribute("data-approve-lot"), null, true);
-      renderReview(root);
+      btn.disabled = true;
+      try {
+        await api.confirm(btn.getAttribute("data-approve-lot"), null, true);
+        renderReview(root);
+      } catch {
+        btn.disabled = false;
+      }
     });
   });
 
@@ -89,8 +99,13 @@ export async function renderReview(root) {
       const idx = Number(btn.getAttribute("data-assign-idx"));
       const sel = root.querySelector(`#um-sel-${idx}`);
       if (sel) {
-        await api.assign(idx, sel.value);
-        renderReview(root);
+        btn.disabled = true;
+        try {
+          await api.assign(idx, sel.value);
+          renderReview(root);
+        } catch {
+          btn.disabled = false;
+        }
       }
     });
   });

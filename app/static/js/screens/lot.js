@@ -78,7 +78,7 @@ export async function renderLot(root, params) {
           <a class="btn btn-full" href="https://wa.me/?text=${encodeURIComponent(lot.slips.patti)}" target="_blank" rel="noopener">Share on WhatsApp</a>
         ` : ""}
       </section>
-    ` : `<section class="glass-card"><p class="muted">Patti and buyer bill will appear once this lot is weighed and settled.</p></section>`}
+    ` : `<section class="glass-card"><p class="muted">Patti and buyer bill will appear once this lot is weighed and settled.</p>${!lot.cancelled ? `<a class="btn btn-full" href="#/weigh?lot=${encodeURIComponent(lot.lot)}">Record weight for Lot ${esc(lot.lot)}</a>` : ""}</section>`}
 
     <section class="glass-card">
       <h2>Quick correction</h2>
@@ -91,20 +91,60 @@ export async function renderLot(root, params) {
     </section>
   `;
 
-  root.querySelector("#lot-rate-btn").addEventListener("click", async () => {
+  function showCmdBanner(msg, isBad = false) {
+    const b = root.querySelector("#lot-cmd-say");
+    if (!b || !msg) return;
+    b.classList.remove("hidden", "bad");
+    if (isBad) b.classList.add("bad");
+    b.textContent = msg;
+  }
+
+  const rateBtn = root.querySelector("#lot-rate-btn");
+  rateBtn.addEventListener("click", async () => {
     const val = root.querySelector("#lot-rate-in").value;
-    if (!val) return;
-    const res = await api.command(`lot ${lot.lot} rate ${val}`);
-    speak(res.say);
-    renderLot(root, params);
+    if (!val || Number(val) <= 0) {
+      showCmdBanner("Enter a positive rate.", true);
+      return;
+    }
+    rateBtn.disabled = true;
+    try {
+      const res = await api.command(`lot ${lot.lot} rate ${val}`);
+      speak(res.say);
+      if (res.status === "repeat") {
+        showCmdBanner(res.say, true);
+        return;
+      }
+      await renderLot(root, params);
+      const b = root.querySelector("#lot-cmd-say");
+      if (b && res.say) {
+        b.classList.remove("hidden", "bad");
+        if (res.status === "needs_review") b.classList.add("bad");
+        b.textContent = res.say;
+      }
+    } catch {
+      showCmdBanner("Could not update rate. Check connection and try again.", true);
+    } finally {
+      rateBtn.disabled = false;
+    }
   });
 
   const cancelBtn = root.querySelector("#lot-cancel-btn");
   if (cancelBtn) {
     cancelBtn.addEventListener("click", async () => {
-      const res = await api.command(`cancel lot ${lot.lot}`);
-      speak(res.say);
-      renderLot(root, params);
+      cancelBtn.disabled = true;
+      try {
+        const res = await api.command(`cancel lot ${lot.lot}`);
+        speak(res.say);
+        if (res.status === "repeat") {
+          showCmdBanner(res.say, true);
+          return;
+        }
+        await renderLot(root, params);
+      } catch {
+        showCmdBanner("Could not cancel lot. Check connection and try again.", true);
+      } finally {
+        cancelBtn.disabled = false;
+      }
     });
   }
 }

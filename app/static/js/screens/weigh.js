@@ -26,6 +26,9 @@ export async function renderWeigh(root) {
     }
   }
 
+  const queryStr = (window.location.hash.split("?")[1] || "");
+  const initialLot = new URLSearchParams(queryStr).get("lot") || "";
+  let prefillText = initialLot ? `Lot ${initialLot}, ` : "";
   let lastRes = null;
 
   function draw() {
@@ -47,7 +50,10 @@ export async function renderWeigh(root) {
 
       <section class="glass-card">
         <h2>Type weight</h2>
-        <input id="weight-input" class="${isOffline ? "offline-input" : ""}" placeholder="Lot 14, 18 crate, 340 kilo">
+        <div style="display:flex;gap:8px">
+          <input id="weight-input" class="${isOffline ? "offline-input" : ""}" placeholder="Lot 14, 18 crate, 340 kilo">
+          <button class="btn" id="weight-submit" type="button">Submit</button>
+        </div>
         <div class="chip-row" id="weight-chips"></div>
       </section>
 
@@ -56,11 +62,11 @@ export async function renderWeigh(root) {
       <section class="glass-card">
         <h2>Open lots awaiting weight (${openLots.length})</h2>
         ${openLots.length ? openLots.map((l) => `
-          <div class="lot-row">
+          <div class="lot-row" data-prefill-lot="${esc(l.lot)}" style="cursor:pointer" title="Tap to select Lot ${esc(l.lot)}">
             <div class="emoji-tile">${cropEmoji(l.crop)}</div>
             <div class="lot-body">
               <div class="lot-title"><span>Lot ${esc(l.lot)} · ${esc(l.crop)}</span><span>${rupees(l.rate)}/kg</span></div>
-              <div class="lot-meta">${esc(l.farmer || "Farmer pending")} · ${esc(l.buyer)}</div>
+              <div class="lot-meta">${esc(l.farmer || "Farmer pending")} · ${esc(l.buyer)} · Tap to weigh</div>
             </div>
           </div>
         `).join("") : `<p class="muted">No open lots waiting for weight. Ask the agent to record an auction first.</p>`}
@@ -77,17 +83,44 @@ export async function renderWeigh(root) {
     });
 
     const input = root.querySelector("#weight-input");
-    if (isOffline) input.focus();
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && e.target.value.trim()) {
-        const val = e.target.value.trim();
-        e.target.value = "";
-        submitWeight(val, 1);
-      }
+    const submitBtn = root.querySelector("#weight-submit");
+    if (prefillText && !input.value) {
+      input.value = prefillText;
+      prefillText = "";
+    }
+    if (isOffline || input.value) input.focus();
+    root.querySelectorAll("[data-prefill-lot]").forEach((row) => {
+      row.addEventListener("click", () => {
+        input.value = `Lot ${row.getAttribute("data-prefill-lot")}, `;
+        input.focus();
+      });
     });
+    const submitCurrentWeight = async () => {
+      const val = input.value.trim();
+      if (!val) return;
+      const ok = await submitWeight(val, 1);
+      if (ok && root.querySelector("#weight-input")) {
+        root.querySelector("#weight-input").value = "";
+      }
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitCurrentWeight();
+    });
+    submitBtn.addEventListener("click", submitCurrentWeight);
 
     attachHoldToTalk(root.querySelector("#mic-weight"), {
-      onTranscript: (t, conf) => submitWeight(t, conf),
+      getPrefix: () => root.querySelector("#weight-input")?.value || "",
+      onLiveText: (t) => {
+        const inp = root.querySelector("#weight-input");
+        if (inp) inp.value = t;
+      },
+      onFinal: (t) => {
+        const inp = root.querySelector("#weight-input");
+        if (inp) {
+          inp.value = t;
+          inp.focus();
+        }
+      },
       onStatus: (msg, isBad) => showBanner(msg, isBad),
     });
 
@@ -105,12 +138,26 @@ export async function renderWeigh(root) {
 
   function renderReadback(res) {
     const slot = root.querySelector("#weigh-readback");
-    if (!slot || !res.lot) return;
+    if (!slot) return;
+    if (res.status === "unmatched") {
+      slot.innerHTML = `
+        <section class="glass-card">
+          <h2>Unmatched weight</h2>
+          <p class="muted">This weight was saved in Unmatched Weights.</p>
+          <a class="btn btn-sand btn-full" href="#/review">Go to Review</a>
+        </section>
+      `;
+      return;
+    }
+    if (!res.lot) return;
     const l = res.lot;
+    const nextHref = l.status === "needs_review" ? "#/review" : `#/lot/${encodeURIComponent(l.lot)}`;
+    const nextLabel = l.status === "needs_review" ? "Go to Review" : "View Patti & Bill";
     slot.innerHTML = `
       <section class="glass-card">
         <h2>Read-back · Lot ${esc(l.lot)}</h2>
         <p>${esc(l.crates)} crates · ${esc(l.weight)} kg · Status: <strong>${esc(l.status.replace(/_/g, " "))}</strong></p>
+        <a class="btn btn-full" href="${nextHref}">${nextLabel}</a>
       </section>
     `;
   }
@@ -120,7 +167,7 @@ export async function renderWeigh(root) {
       queueEntry("w", text);
       draw();
       showBanner("Saved on this phone. Will send when signal returns.", false);
-      return;
+      return true;
     }
     try {
       const r = await api.weight(text, conf);
@@ -132,10 +179,12 @@ export async function renderWeigh(root) {
       draw();
       showBanner(r.say, isBad);
       renderReadback(r);
+      return r.status !== "repeat";
     } catch {
       queueEntry("w", text);
       draw();
       showBanner("No signal: saved on this phone.", true);
+      return true;
     }
   }
 

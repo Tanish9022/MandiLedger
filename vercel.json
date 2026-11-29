@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "app/static",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://REPLACE_WITH_ACTUAL_RENDER_HOST.onrender.com/api/:path*"
+    },
+    {
+      "source": "/health",
+      "destination": "https://REPLACE_WITH_ACTUAL_RENDER_HOST.onrender.com/health"
+    }
+  ]
+}

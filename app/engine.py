@@ -10,10 +10,18 @@ def q(x):
 
 
 def settle(rate, weight_kg, crates, advance=0, settings=SETTINGS):
-    rate, weight, adv = D(str(rate)), D(str(weight_kg)), D(str(advance))
+    rate, weight, cr, adv = D(str(rate)), D(str(weight_kg)), D(str(crates)), D(str(advance))
+    if rate <= 0:
+        raise ValueError("Rate must be positive.")
+    if weight <= 0:
+        raise ValueError("Weight must be positive.")
+    if cr < 0:
+        raise ValueError("Crates cannot be negative.")
+    if adv < 0:
+        raise ValueError("Advance cannot be negative.")
     gross = q(rate * weight)
     commission = q(gross * settings["commission_pct"] / 100)
-    hamali = q(D(str(crates)) * settings["hamali_per_crate"])
+    hamali = q(cr * settings["hamali_per_crate"])
     net = q(gross - commission - hamali - adv)
     return {"gross": float(gross), "commission": float(commission), "hamali": float(hamali),
             "advance": float(adv), "farmer_net": float(net), "buyer_bill": float(gross)}

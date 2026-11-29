@@ -2,12 +2,12 @@
 import re
 
 DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
-LOT = r"(?:lot|lott|लॉट|लोट)\s*(\d+)"
+LOT = r"(?:\b(?:lot|lott|plot|lord|log)\b|(?:लॉट|लोट))\s*(\d+)"
 RATE = r"(?:rate|रेट|भाव|दर)\s*(\d+(?:\.\d+)?)"
 BUYER = r"(?:buyer|खरीदार|खरेदीदार|ग्राहक)\s+([^,\d]+)"
 ADV = r"(?:advance|अॅडव्हान्स|ॲडव्हान्स|एडवांस|अडवांस)"
 CRATES = r"(\d+)\s*(?:crates?|क्रेट|कैरेट)"
-KILO = r"(\d+(?:\.\d+)?)\s*(?:kilo|kilos|kg|किलो)"
+KILO = r"(\d+(?:\.\d+)?)\s*(?:kilograms?|kilos?|kgs?|किलो)"
 CROPS = {"tamatar": "Tomato", "tomato": "Tomato", "टोमॅटो": "Tomato", "टमाटर": "Tomato",
          "kanda": "Onion", "pyaz": "Onion", "onion": "Onion", "कांदा": "Onion", "प्याज": "Onion",
          "batata": "Potato", "aloo": "Potato", "potato": "Potato", "बटाटा": "Potato", "आलू": "Potato"}

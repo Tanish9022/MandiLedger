@@ -212,10 +212,14 @@ def _refresh(c, lot):
         lot["status"] = "cancelled"
         return
     if lot["weight"] and not lot["issues"] and not lot["settlement"]:
-        if not lot["approved"] and _credit_issue(c, lot):
-            lot["issues"].append("credit_limit")
-        else:
-            lot["settlement"] = settle(lot["rate"], lot["weight"], lot["crates"], lot["advance"])
+        preview = settle(lot["rate"], lot["weight"], lot["crates"], lot["advance"])
+        if not lot["approved"]:
+            if _credit_issue(c, lot):
+                lot["issues"].append("credit_limit")
+            if preview["farmer_net"] < 0:
+                lot["issues"].append("negative_payout")
+        if not lot["issues"]:
+            lot["settlement"] = preview
             b = _get_buyer(c, lot["buyer"])
             b["outstanding"] += lot["settlement"]["buyer_bill"]
             _save_buyer(c, lot["buyer"], b)
@@ -236,6 +240,8 @@ def add_auction(text, conf=1.0):
         p = parse_auction(text, FARMERS, buyer_names)
         if p["missing"]:
             return repeat("Missing: " + ", ".join(p["missing"]) + ". Please repeat.")
+        if p["rate"] <= 0 or p["advance"] < 0:
+            return repeat("Rate must be positive and advance cannot be negative.")
         if _get_lot(c, p["lot"]):
             return repeat(f"Lot {p['lot']} already exists.")
         cand, issues = p["farmer_candidates"], []
@@ -274,6 +280,8 @@ def add_weight(text, conf=1.0):
     p = parse_weight(text)
     if p["missing"]:
         return repeat("Missing: " + ", ".join(p["missing"]) + ". Please repeat.")
+    if p["weight"] <= 0 or p["crates"] <= 0:
+        return repeat("Weight and crates must be positive.")
     with _conn() as c:
         _ensure_tables(c)
         lot = _get_lot(c, p["lot"])
@@ -309,7 +317,7 @@ def confirm(lot_id, farmer=None, approve=False):
             lot["issues"] = [i for i in lot["issues"] if i != "farmer_ambiguous"]
         if approve:
             lot["approved"] = True
-            lot["issues"] = [i for i in lot["issues"] if i not in ("unknown_buyer", "credit_limit")]
+            lot["issues"] = [i for i in lot["issues"] if i not in ("unknown_buyer", "credit_limit", "negative_payout")]
         _refresh(c, lot)
         _save_lot(c, lot)
         _record_audit(c, "confirm", lot_id, detail)
@@ -326,9 +334,19 @@ def assign_unmatched(index, lot_id):
             return repeat("Unmatched weight entry not found.")
         row = rows[index]
         p = json.loads(row["data"])["parsed"]
+        lot = _get_lot(c, lot_id)
+        if not lot or lot["weight"] or lot.get("cancelled"):
+            return repeat(f"Lot {lot_id} is not open for weight assignment.")
+        detail = f"Assigned unmatched weight {p['weight']:g} kg ({p['crates']} crates) to lot {lot['lot']}"
+        _push_undo(c, detail)
         c.execute("DELETE FROM unmatched WHERE id = ?", (row["id"],))
+        lot["weight"], lot["crates"] = p["weight"], p["crates"]
+        _refresh(c, lot)
+        _save_lot(c, lot)
+        _record_audit(c, "weight", lot["lot"], detail)
         c.commit()
-    return add_weight(f"lot {lot_id} {p['crates']} crate {p['weight']} kilo")
+        _sync_cache(c)
+        return {"status": lot["status"], "lot": lot, "say": f"Lot {lot['lot']}, {p['crates']} crates, {p['weight']:g} kilo."}
 
 
 def command(text, conf=1.0):
@@ -395,6 +413,8 @@ def command(text, conf=1.0):
     rate_val = _find(RATE, t)
     if lot_id and rate_val:
         new_rate = float(rate_val)
+        if new_rate <= 0:
+            return repeat("Rate must be positive.")
         with _conn() as c:
             _ensure_tables(c)
             lot = _get_lot(c, lot_id)
@@ -408,13 +428,38 @@ def command(text, conf=1.0):
                 old_payout = old_s["farmer_net"]
                 new_s = settle(new_rate, lot["weight"], lot["crates"], lot["advance"])
                 new_payout = new_s["farmer_net"]
+                b = _get_buyer(c, lot["buyer"])
+                delta_bill = new_s["buyer_bill"] - old_s["buyer_bill"]
+                exceeds_credit = delta_bill > 0 and (b["outstanding"] + delta_bill > b["limit"])
+                negative_net = new_payout < 0
+                if exceeds_credit or negative_net:
+                    detail = f"Lot {lot_id} rate {old_rate:g} -> {new_rate:g}; held for review"
+                    _push_undo(c, detail)
+                    b["outstanding"] = max(0.0, b["outstanding"] - old_s["buyer_bill"])
+                    _save_buyer(c, lot["buyer"], b)
+                    lot["rate"] = new_rate
+                    lot["settlement"] = None
+                    lot["approved"] = False
+                    if exceeds_credit and "credit_limit" not in lot["issues"]:
+                        lot["issues"].append("credit_limit")
+                    if negative_net and "negative_payout" not in lot["issues"]:
+                        lot["issues"].append("negative_payout")
+                    lot["status"] = "needs_review"
+                    _save_lot(c, lot)
+                    _record_audit(c, "rate_change", lot_id, detail)
+                    c.commit()
+                    _sync_cache(c)
+                    return {
+                        "status": "needs_review",
+                        "lot": lot,
+                        "say": f"Lot {lot_id} rate updated to {new_rate:g}. Needs review before settlement.",
+                    }
                 detail = (
                     f"Lot {lot_id} rate {old_rate:g} -> {new_rate:g}; "
                     f"farmer payout Rs {old_payout:.2f} -> Rs {new_payout:.2f}"
                 )
                 _push_undo(c, detail)
-                b = _get_buyer(c, lot["buyer"])
-                b["outstanding"] = max(0.0, b["outstanding"] + (new_s["buyer_bill"] - old_s["buyer_bill"]))
+                b["outstanding"] = max(0.0, b["outstanding"] + delta_bill)
                 _save_buyer(c, lot["buyer"], b)
                 lot["rate"] = new_rate
                 lot["settlement"] = new_s
