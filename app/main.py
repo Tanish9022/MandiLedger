@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Response
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -6,6 +7,17 @@ from . import ledger, speech
 
 app = FastAPI(title="MandiLedger")
 ledger.init_db()
+
+
+@app.get("/health")
+def health():
+    """Minimal liveness/readiness check verifying SQLite database access."""
+    try:
+        with ledger._conn() as conn:
+            conn.execute("SELECT 1").fetchone()
+        return {"status": "ok", "database": "ok"}
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "error", "database": "unavailable"})
 
 
 class Speech(BaseModel):

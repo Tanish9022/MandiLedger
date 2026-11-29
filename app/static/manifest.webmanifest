@@ -4,11 +4,11 @@
   "description": "Voice-first auction ledger for Indian mandi agents, clerks and weighmen.",
   "start_url": "/#/welcome",
   "display": "standalone",
-  "background_color": "#EAF4E4",
-  "theme_color": "#2F5D34",
+  "background_color": "#F6F5EF",
+  "theme_color": "#315B3A",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%232F5D34'/%3E%3Cpath d='M52 134c0-46 38-82 88-82-4 52-40 82-88 82zm18-16c18-16 36-30 52-46' stroke='%23EAF4E4' stroke-width='12' stroke-linecap='round' fill='none'/%3E%3C/svg%3E",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%23315B3A'/%3E%3Cpath d='M52 134c0-46 38-82 88-82-4 52-40 82-88 82zm18-16c18-16 36-30 52-46' stroke='%23F6F5EF' stroke-width='12' stroke-linecap='round' fill='none'/%3E%3C/svg%3E",
       "sizes": "192x192",
       "type": "image/svg+xml",
       "purpose": "any maskable"

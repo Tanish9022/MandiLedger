@@ -122,9 +122,9 @@ export function noSignalScreenHtml() {
   return `
     <section class="glass-card" style="text-align:center;padding:28px 18px">
       <svg width="72" height="72" viewBox="0 0 72 72" aria-hidden="true" style="margin-bottom:10px">
-        <circle cx="36" cy="36" r="34" fill="#D9C7A5"/>
-        <path d="M18 46c10-10 26-10 36 0M24 52c7-7 17-7 24 0M36 58h.01" stroke="#2A2014" stroke-width="4" stroke-linecap="round" fill="none"/>
-        <line x1="16" y1="16" x2="56" y2="56" stroke="#B5523B" stroke-width="5" stroke-linecap="round"/>
+        <circle cx="36" cy="36" r="34" fill="#E5E1D6"/>
+        <path d="M18 46c10-10 26-10 36 0M24 52c7-7 17-7 24 0M36 58h.01" stroke="#252B24" stroke-width="4" stroke-linecap="round" fill="none"/>
+        <line x1="16" y1="16" x2="56" y2="56" stroke="#C47745" stroke-width="5" stroke-linecap="round"/>
       </svg>
       <h1>No signal</h1>
       <p class="muted">Connect to mobile data or Wi-Fi to load today's ledger.</p>

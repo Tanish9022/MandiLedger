@@ -1,4 +1,4 @@
-const CACHE = "mandiledger-v2";
+const CACHE = "mandiledger-v7";
 const ASSETS = [
   "/",
   "/index.html",
@@ -40,7 +40,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith("/api/")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname === "/health") return;
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;

@@ -60,7 +60,8 @@ export async function renderHome(root) {
 
     <div class="quick-grid">
       <button class="btn btn-terracotta" id="qa-auction">Speak an auction</button>
-      <button class="btn btn-sand" id="qa-review">Review issues (${review.length + (state.unmatched || []).length})</button>
+      <button class="btn" id="qa-weigh">Weigh (${waiting.length})</button>
+      <button class="btn btn-sand" id="qa-review" style="grid-column:1 / -1">Review issues (${review.length + (state.unmatched || []).length})</button>
     </div>
 
     ${queueCardHtml()}
@@ -84,6 +85,7 @@ export async function renderHome(root) {
   `;
 
   root.querySelector("#qa-auction").addEventListener("click", () => navigate("/auction"));
+  root.querySelector("#qa-weigh").addEventListener("click", () => navigate("/weigh"));
   root.querySelector("#qa-review").addEventListener("click", () => navigate("/review"));
   root.querySelectorAll("[data-lot-link]").forEach((row) => {
     row.addEventListener("click", () => navigate(`/lot/${row.getAttribute("data-lot-link")}`));

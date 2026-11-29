@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: mandiledger-api
+    runtime: docker
+    plan: starter
+    region: singapore
+    branch: release/mandiledger-final-deploy
+    healthCheckPath: /health
+    disk:
+      name: mandiledger-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: MANDI_DB_PATH
+        value: /data/mandi.db

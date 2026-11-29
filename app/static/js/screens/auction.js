@@ -37,7 +37,10 @@ export function renderAuction(root) {
 
       <section class="glass-card">
         <h2>Type bid</h2>
-        <input id="auction-input" class="${isOffline ? "offline-input" : ""}" placeholder="Lot 14, Ramesh Baramati, tamatar, rate 42, buyer Suresh Traders">
+        <div style="display:flex;gap:8px">
+          <input id="auction-input" class="${isOffline ? "offline-input" : ""}" placeholder="Lot 14, Ramesh Baramati, tamatar, rate 42, buyer Suresh Traders">
+          <button class="btn" id="auction-submit" type="button">Submit</button>
+        </div>
         <div class="chip-row" id="auction-chips"></div>
       </section>
 
@@ -54,21 +57,36 @@ export function renderAuction(root) {
     });
 
     const input = root.querySelector("#auction-input");
+    const submitBtn = root.querySelector("#auction-submit");
     if (isOffline) input.focus();
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && e.target.value.trim()) {
-        const val = e.target.value.trim();
-        e.target.value = "";
-        submitAuction(val, 1);
+    const submitCurrentInput = async () => {
+      const val = input.value.trim();
+      if (!val) return;
+      const ok = await submitAuction(val, 1);
+      if (ok && root.querySelector("#auction-input")) {
+        root.querySelector("#auction-input").value = "";
       }
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitCurrentInput();
     });
+    submitBtn.addEventListener("click", submitCurrentInput);
 
     attachHoldToTalk(root.querySelector("#mic-auction"), {
+      getPrefix: () => root.querySelector("#auction-input")?.value || "",
       onLiveText: (t) => {
+        const inp = root.querySelector("#auction-input");
+        if (inp) inp.value = t;
         const el = root.querySelector("#live-transcript");
         if (el) el.textContent = t;
       },
-      onTranscript: (t, conf) => submitAuction(t, conf),
+      onFinal: (t) => {
+        const inp = root.querySelector("#auction-input");
+        if (inp) {
+          inp.value = t;
+          inp.focus();
+        }
+      },
       onStatus: (msg, isBad) => showBanner(msg, isBad),
     });
 
@@ -118,7 +136,7 @@ export function renderAuction(root) {
       queueEntry("a", text);
       draw();
       showBanner("Saved on this phone. Will send when signal returns.", false);
-      return;
+      return true;
     }
     try {
       const r = await api.auction(text, conf);
@@ -127,10 +145,12 @@ export function renderAuction(root) {
       showBanner(r.say + (r.status === "needs_review" ? " Check Review tab." : ""), isBad);
       speak(r.say);
       renderReadback(r);
+      return r.status !== "repeat";
     } catch {
       queueEntry("a", text);
       draw();
       showBanner("No signal: saved on this phone.", true);
+      return true;
     }
   }
 
