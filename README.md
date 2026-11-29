@@ -1,94 +1,398 @@
 # MandiLedger
 
-Voice-first mandi operations and accounting platform for Indian agricultural market yards (State: Maharashtra).
+**Voice-first mandi operations and deterministic settlement ledger for Indian agricultural market yards.**
 
-One core flow: speak or type the auction bid -> speak or type the weight -> deterministic `Decimal` engine settles commission, hamali, and advances -> patti and buyer bill. When speech confidence is below `0.80` or buyer credit limits / farmer identity are ambiguous, MandiLedger refuses to guess and routes the lot for confirmation.
+![Python](https://img.shields.io/badge/Python-3.12-315B3A)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115.0-315B3A)
+![Frontend](https://img.shields.io/badge/Frontend-Vanilla%20ES%20Modules%20PWA-C47745)
+![Database](https://img.shields.io/badge/Database-SQLite-25482E)
+![Docker](https://img.shields.io/badge/Docker-Compose%20Ready-315B3A)
+![Tests](https://img.shields.io/badge/Tests-28%20Python%20%7C%209%20JS-315B3A)
 
-*(Development note: Built using Wispr Flow as an OS-level dictation tool during development; in-app voice capture uses the browser's built-in `SpeechRecognition` API with zero mandatory API keys.)*
+---
 
-## Architecture
+## Table of Contents
 
-- **Backend:** Python + FastAPI ([app/main.py](app/main.py)) with rule-based multilingual parser ([app/parser.py](app/parser.py)), deterministic `Decimal` settlement engine ([app/engine.py](app/engine.py)), and SQLite persistence ([app/ledger.py](app/ledger.py)).
-- **Frontend:** Vanilla JavaScript ES-module PWA ([app/static/index.html](app/static/index.html), 12 hash-routed screens) with an offline `localStorage` queue ([app/static/js/queue.js](app/static/js/queue.js)) and Service Worker ([app/static/sw.js](app/static/sw.js)).
-- **Database:** SQLite persisted at `MANDI_DB_PATH` (defaults to `/data/mandi.db` when `/data` is writable, or `./data/mandi.db` locally).
+1. [Project Overview](#1-project-overview)
+2. [Problem Statement](#2-problem-statement)
+3. [Proposed Solution](#3-proposed-solution)
+4. [Key Features](#4-key-features)
+5. [Complete Application Workflow](#5-complete-application-workflow)
+6. [Application Screens](#6-application-screens)
+7. [Technology Stack](#7-technology-stack)
+8. [System Architecture](#8-system-architecture)
+9. [Repository Structure](#9-repository-structure)
+10. [Local Installation and Setup](#10-local-installation-and-setup)
+11. [Docker Installation and Execution](#11-docker-installation-and-execution)
+12. [Environment Variables](#12-environment-variables)
+13. [Testing and Verification](#13-testing-and-verification)
+14. [API Endpoints](#14-api-endpoints)
+15. [Voice Recognition and Language Support](#15-voice-recognition-and-language-support)
+16. [Offline Functionality and Limitations](#16-offline-functionality-and-limitations)
+17. [Database Persistence and Backup](#17-database-persistence-and-backup)
+18. [Deployment Instructions](#18-deployment-instructions)
+19. [Known Limitations](#19-known-limitations)
+20. [Security Considerations](#20-security-considerations)
+21. [Future Scope](#21-future-scope)
+22. [Project Documentation References](#22-project-documentation-references)
 
-## Environment Variables
+---
 
-See [.env.example](.env.example):
+## 1. Project Overview
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `MANDI_DB_PATH` | `/data/mandi.db` (or `./data/mandi.db` locally) | Path to SQLite database file |
-| `PORT` | `8000` | HTTP port bound by Uvicorn (`0.0.0.0:$PORT`) |
-| `STT_API_KEY` | *(unset)* | Optional server-side STT key (browser Web Speech API is used when unset) |
+MandiLedger is a mobile-first Progressive Web Application (PWA) built for commission agents (*Arhtiyas*), clerks (*Munshis*), weighmen, and farmers operating in Indian agricultural wholesale market yards (state context: Maharashtra). It captures auction bids and weighbridge records via Hold-to-Speak voice input or typed fallback, matches weights to lots by lot identifier, validates ambiguities and buyer credit limits, and computes settlements deterministically using `decimal.Decimal` arithmetic.
 
-## Local Development Setup
+*(Development note: Wispr Flow was used as an OS-level dictation tool during development. In-app voice capture runs in the browser via the Web Speech Recognition API with zero mandatory external API keys.)*
+
+---
+
+## 2. Problem Statement
+
+In traditional agricultural market yards, daily trade relies on rapid verbal auctions, separate scale-house weighments, handwritten slips (*pattis* and buyer bills), and manual ledger reconciliation:
+
+- **Disconnected capture:** Auction rates and physical weights are recorded at different times and locations, leading to unmatched or misattributed lots.
+- **Pause-sensitive speech tools:** Standard voice typing can cut off mid-sentence during natural pauses or misrecognize domain terms such as `Lot` (`Log`, `Lord`, `Plot`).
+- **Arithmetic and credit risk:** Manual deduction of commission, *hamali* (crate handling), and farmer advances across dozens of lots is error-prone, and buyer credit-limit overruns can go unnoticed until after settlement.
+- **Limited transparency:** Farmers and buyers lack immediate itemized breakdowns and shareable receipts.
+
+---
+
+## 3. Proposed Solution
+
+MandiLedger connects the auction floor, weighing scale, and accounting ledger in a single lightweight web application:
+
+- **Hold-to-Speak with pause recovery:** Progressive interim and finalized speech transcripts appear directly in editable input fields while holding the microphone button, surviving natural speech pauses without premature submission.
+- **No-guessing validation:** Confidence below `0.80`, ambiguous farmer names, unknown buyers, credit-limit overruns, negative net payouts, and unmatched weights are flagged for explicit operator confirmation rather than guessed.
+- **Deterministic accounting:** All financial math uses `decimal.Decimal` (`ROUND_HALF_UP`), isolated from speech recognition and never generated by an LLM.
+- **Zero-key deployment:** Starts locally or in Docker with no paid API keys required.
+
+---
+
+## 4. Key Features
+
+- **Voice-First Auction & Weight Entry:** Push-to-talk capture (`SpeechRecognition` with `continuous = true` and `interimResults = true`), audio read-back (`speechSynthesis`), typed input fallback, and one-tap sample phrases.
+- **Multilingual Number & Term Parsing:** Rule-based parser (`app/parser.py`) supporting English, Romanized Hindi/Marathi, and Devanagari digits (`०–९`) and number words (`0–99`, compound hundreds, `hundred`/`sau`/`shambhar`, `thousand`/`hazaar`, `lakh`), plus context-aware `Lot` matching (`lot`, `lott`, `plot`, `lord`, `log`, `लॉट`, `लोट`).
+- **Deterministic Settlement Engine:** Computes gross value, `6%` commission, `₹5/crate` *hamali*, advance deductions, net farmer payout, and buyer bill (`app/engine.py`).
+- **Exception & Review Queue:** Detects duplicate lot IDs, ambiguous farmers, unknown buyers, buyer credit-limit breaches, negative net payouts, and unmatched weights (`#/review`).
+- **Voice/UI Corrections & Undo:** Supports rate updates, lot cancellation with buyer-outstanding reversal, and atomic snapshot `undo` (`POST /api/command`).
+- **Patti, Buyer Bill, WhatsApp Share & CSV Export:** Generates itemized slips, `wa.me` WhatsApp share links, and CSV downloads (`GET /api/export.csv`).
+- **Offline App Shell & Typed Queue:** Service Worker (`app/static/sw.js`) caches the UI shell; typed entries made offline queue in `localStorage` (`ml_offline_queue_v1`) and sync FIFO on reconnect.
+
+---
+
+## 5. Complete Application Workflow
+
+```mermaid
+flowchart LR
+    A["1. Auction (#/auction)"] -->|"Creates lot"| L["2. Lot Details (#/lot/:id)"]
+    L -->|"Record weight link"| W["3. Weigh (#/weigh?lot=id)"]
+    W -->|"Matches lot ID"| C{"Issues / Credit?"}
+    C -->|"No issues"| S["5. Settled (Patti & Bill)"]
+    C -->|"Ambiguity / Limit / Unmatched"| R["4. Review (#/review)"]
+    R -->|"Confirm / Assign"| S
+    S -->|"View & Share"| P["6. Patti & WhatsApp (#/lot/:id)"]
+    S -->|"Track & Export"| G["7. Ledger & CSV (#/ledger)"]
+```
+
+1. **Record Auction (`#/auction`):** Operator holds `#mic-auction` (or types) and submits an auction bid.
+2. **Inspect Lot (`#/lot/:id`):** Operator reviews lot status (`awaiting_weight`) and taps **Record weight for Lot `<id>`**.
+3. **Record Weight (`#/weigh`):** Pre-filled with `Lot <id>, `; weighman or agent enters crates and weight in kg.
+4. **Match & Validate:** Backend matches by lot ID, checks buyer credit limits and net payout sign, and either settles immediately or routes to `#/review`.
+5. **Review Exceptions (`#/review`):** Operator resolves ambiguous farmers, approves credit-limit/negative-payout overrides, or assigns unmatched weights to open lots.
+6. **Slips, Ledger & Export (`#/lot/:id`, `#/ledger`):** Operator inspects itemized farmer *patti* and buyer bill, shares via WhatsApp (`wa.me`), monitors buyer credit bars, and exports settled lots to CSV.
+
+---
+
+## 6. Application Screens
+
+The frontend (`app/static/js/app.js`) implements 12 hash-routed screens:
+
+| # | Route | Module | Purpose |
+|---|---|---|---|
+| 1 | `#/welcome` | `screens/welcome.js` | Landing screen and entry point |
+| 2 | `#/language` | `screens/language.js` | Speech recognition and read-back locale (`mr-IN`, `hi-IN`, `en-IN`) |
+| 3 | `#/role` | `screens/role.js` | UI navigation role selector (`agent`, `weighman`, `farmer`) |
+| 4 | `#/home` | `screens/home.js` | Agent dashboard with KPIs, quick actions (`Speak`, `Weigh`, `Review`), and recent lots |
+| 5 | `#/auction` | `screens/auction.js` | Hold-to-Speak and typed auction entry with read-back card |
+| 6 | `#/weigh` | `screens/weigh.js` | Hold-to-Speak and typed scale entry, open lots list, and `?lot=` pre-fill |
+| 7 | `#/weigh-history` | `screens/weigh_history.js` | Weighed lots history and unmatched weight queue |
+| 8 | `#/review` | `screens/review.js` | Resolve ambiguous farmers, credit/payout approvals, and unmatched weight assignment |
+| 9 | `#/ledger` | `screens/ledger.js` | Buyer credit-limit progress bars, settled lots list, and CSV export |
+| 10 | `#/lot/:id` | `screens/lot.js` | Lot timeline, *patti* & buyer bill, WhatsApp share, rate update, and cancel lot |
+| 11 | `#/farmer` | `screens/farmer.js` | Farmer payout summary, lot list, *patti* slips, and spoken summary trigger |
+| 12 | `#/settings` | `screens/settings.js` | Language switch, role switch, speech status, and demo reset |
+
+---
+
+## 7. Technology Stack
+
+- **Backend:** Python 3.12, FastAPI `0.115.0`, Uvicorn `0.30.6`, Pydantic
+- **Frontend:** HTML5, CSS3 (Earthy Professional palette), Vanilla JavaScript ES Modules, Service Worker + Web App Manifest
+- **Database:** SQLite (`sqlite3` standard library)
+- **Voice:** Browser Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition` + `speechSynthesis`)
+- **Containerization:** Docker, Docker Compose
+
+---
+
+## 8. System Architecture
+
+```mermaid
+flowchart TB
+    Browser["Browser PWA (app/static/)<br/>12 ES-Module Screens + voice.js + queue.js + sw.js"]
+    API["FastAPI Application (app/main.py)<br/>REST Endpoints + StaticFiles Mount"]
+    Parser["Rule-Based Parser (app/parser.py)<br/>Multilingual Numbers & Entity Regex"]
+    Engine["Settlement Engine (app/engine.py)<br/>Deterministic Decimal Math"]
+    Ledger["Ledger Service (app/ledger.py)<br/>Matching, Credit Check, Undo, Audit"]
+    Speech["Speech Status (app/speech.py)<br/>Browser Fallback Protocol"]
+    DB[("SQLite Database<br/>/data/mandi.db")]
+
+    Browser -->|"HTTP / JSON"| API
+    API --> Ledger
+    API --> Speech
+    Ledger --> Parser
+    Ledger --> Engine
+    Ledger --> DB
+```
+
+---
+
+## 9. Repository Structure
+
+```text
+MandiLedger/
+├── .dockerignore
+├── .env.example
+├── .gitignore
+├── Dockerfile
+├── README.md
+├── docker-compose.yml
+├── render.yaml
+├── requirements.txt
+├── vercel.json
+├── app/
+│   ├── __init__.py
+│   ├── engine.py
+│   ├── ledger.py
+│   ├── main.py
+│   ├── parser.py
+│   ├── speech.py
+│   └── static/
+│       ├── index.html
+│       ├── manifest.webmanifest
+│       ├── styles.css
+│       ├── sw.js
+│       └── js/
+│           ├── api.js
+│           ├── app.js
+│           ├── queue.js
+│           ├── router.js
+│           ├── ui.js
+│           ├── voice.js
+│           └── screens/
+│               ├── auction.js
+│               ├── farmer.js
+│               ├── home.js
+│               ├── language.js
+│               ├── ledger.js
+│               ├── lot.js
+│               ├── review.js
+│               ├── role.js
+│               ├── settings.js
+│               ├── weigh.js
+│               ├── weigh_history.js
+│               └── welcome.js
+├── tests/
+│   ├── __init__.py
+│   ├── test_api_and_regressions.py
+│   ├── test_ledger.py
+│   └── test_queue.mjs
+│   └── test_voice.mjs
+└── MANDILEDGER_*.md                   # Audit, roadmap, risk, testing, and verification reports
+```
+
+---
+
+## 10. Local Installation and Setup
+
+**Prerequisites:** Python 3.11+ (tested on 3.11.9 and 3.12), Node.js 20+ (for running JavaScript tests).
 
 ```bash
+git clone -b release/mandiledger-final-deploy https://github.com/Tanish9022/MandiLedger.git
+cd MandiLedger
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-## Local Docker Setup (Recommended)
+Open `http://localhost:8000` in Google Chrome. Locally, SQLite defaults to `./data/mandi.db` when `/data` is not writable.
+
+---
+
+## 11. Docker Installation and Execution
 
 ```bash
 docker compose up --build -d
 ```
 
-- **App URL:** `http://localhost:8000` (Google Chrome recommended for microphone access)
-- **Health Check:** `GET http://localhost:8000/health` -> `{"status": "ok", "database": "ok"}`
-- **Persistence:** SQLite data is stored in the `mandi_data` named volume mounted at `/data` (`MANDI_DB_PATH=/data/mandi.db`) and survives container restarts (`docker compose down && docker compose up -d`).
+- **App URL:** `http://localhost:8000`
+- **Health Check:** `GET http://localhost:8000/health` returns `{"status":"ok","database":"ok"}`
+- **Container User:** Runs as non-root `appuser` (`uid=999`) with `/data` owned by `appuser`.
+- **Persistence:** Named volume `mandi_data` mounts at `/data` (`MANDI_DB_PATH=/data/mandi.db`).
 
-## Run Tests
+Check status and logs:
+
+```bash
+docker compose ps
+docker compose logs --tail=50 mandiledger
+```
+
+---
+
+## 12. Environment Variables
+
+See [.env.example](.env.example):
+
+| Variable | Default | Description |
+|---|---|---|
+| `MANDI_DB_PATH` | `/data/mandi.db` (fallback `./data/mandi.db`) | SQLite database file path |
+| `PORT` | `8000` | Port bound by Uvicorn (`0.0.0.0:${PORT:-8000}`) |
+| `STT_API_KEY` | *(unset)* | Optional server-side STT key; browser Web Speech API is used when unset |
+
+---
+
+## 13. Testing and Verification
+
+Run all automated suites:
 
 ```bash
 python -m unittest discover -s tests -v
 node --test tests/*.mjs
 ```
 
-## Deployment Options
+Syntax-check all frontend JavaScript files (PowerShell):
 
-### Option 1: Render Full-Stack Deployment (Primary — Backend + Static PWA)
-[render.yaml](render.yaml) configures a single Docker web service (`mandiledger-api`) running both FastAPI and `app/static`:
-- **Runtime / Plan:** `docker`, paid `starter` plan (required for persistent disk), region `singapore`.
-- **Persistent Disk:** `mandiledger-data` mounted at `/data` (`1 GB`), with `MANDI_DB_PATH=/data/mandi.db`.
-- **Health Check:** `/health`.
-- **Important:** Render's free ephemeral filesystem does **not** provide durable SQLite persistence. A Render persistent disk is required and supports **one service instance only**.
+```powershell
+Get-ChildItem -Recurse app/static -Filter *.js | ForEach-Object { node --check $_.FullName }
+```
 
-### Option 2: Vercel Static Frontend + Render Backend Proxy
-[vercel.json](vercel.json) configures Vercel to serve **only** the static PWA (`app/static`) and proxy `/api/*` and `/health` to Render. *(Do not deploy the SQLite-backed FastAPI backend as a Vercel Function; serverless functions do not provide durable SQLite storage.)*
-- Before deploying on Vercel, replace `REPLACE_WITH_ACTUAL_RENDER_HOST.onrender.com` in [vercel.json](vercel.json) with your actual Render service hostname.
-- **Vercel Project Settings:**
-  - Framework Preset: `Other`
-  - Root Directory: repository root (`.`)
-  - Output Directory: `app/static`
-  - Build Command: *(none)*
+**Recorded Verification Results (branch `release/mandiledger-final-deploy`):**
+- **Python `unittest`:** **28/28 passed** (`tests/test_ledger.py` + `tests/test_api_and_regressions.py`).
+- **Node.js `node --test`:** **9/9 passed** (`tests/test_queue.mjs` + `tests/test_voice.mjs`).
+- **Frontend JS Syntax:** **19/19 files passed** `node --check`.
+- **Docker Compose:** Container `mandiledger-mandiledger-1` verified `Up (healthy)` as `uid=999(appuser)`, with SQLite persistence verified across `docker compose down && docker compose up -d`.
+- **Browser & Live Microphone:** UI-only end-to-end operator workflow verified with 0 console errors; physical microphone auction recording, live transcription, natural pauses, weight/patti/WhatsApp/ledger flow confirmed by owner in desktop Google Chrome.
 
-### Option 3: Generic Docker Hosting
-Build and run [Dockerfile](Dockerfile) on any Docker-compatible host:
-- Mount a persistent volume at `/data` and set `MANDI_DB_PATH=/data/mandi.db`.
-- Container binds `0.0.0.0:${PORT:-8000}` and exposes `GET /health`.
-- Run a **single instance** while using local SQLite storage.
+---
 
-## Backup & Restore (SQLite)
+## 14. API Endpoints
 
-Create a consistent online backup from a running Docker Compose container:
+Defined in [app/main.py](app/main.py):
+
+| Method | Path | Request Body | Description |
+|---|---|---|---|
+| `GET` | `/health` | — | Health check verifying SQLite (`200` ok / `503` unavailable) |
+| `GET` | `/api/state` | — | Returns `lots` (with `slips` if settled), `unmatched`, `buyers`, `audit`, `stt` |
+| `GET` | `/api/speech/status` | — | Returns `{configured, message}` for server STT status |
+| `GET` | `/api/export.csv` | — | Downloads CSV of all settled lots |
+| `POST` | `/api/auction` | `{"text": str, "confidence": float}` | Parses and creates auction lot |
+| `POST` | `/api/weight` | `{"text": str, "confidence": float}` | Parses weight/crates and matches or queues unmatched |
+| `POST` | `/api/command` | `{"text": str, "confidence": float}` | Executes `undo`, `cancel lot <id>`, or `lot <id> rate <val>` |
+| `POST` | `/api/confirm` | `{"lot": str, "farmer": str\|null, "approve": bool}` | Resolves ambiguous farmer or approves credit/negative payout |
+| `POST` | `/api/assign` | `{"index": int, "lot": str}` | Assigns an unmatched weight entry to an open lot |
+| `POST` | `/api/reset` | — | Clears all tables and re-seeds default buyers |
+
+Static PWA assets are served from `app/static` at `/`.
+
+---
+
+## 15. Voice Recognition and Language Support
+
+- **Browser Engine:** Uses `window.SpeechRecognition || window.webkitSpeechRecognition` with `continuous = true` and `interimResults = true` ([voice.js](app/static/js/voice.js)).
+- **Pause Handling:** When the browser ends recognition during a natural pause while the user is still holding the button, `voice.js` preserves finalized segments and restarts recognition automatically until the user releases the button.
+- **Parser & Vocabulary:** [app/parser.py](app/parser.py) translates Devanagari numerals (`०–९`), converts English/Romanized/Devanagari number words to digits, and applies context-aware matching for `Lot` (`lot`, `lott`, `plot`, `lord`, `log`, `लॉट`, `लोट`) before numbers without silently altering financial amounts or standalone words.
+- **Verification Scope:** English physical-microphone auction capture and live transcription are owner-confirmed in desktop Chrome. Live Marathi (`mr-IN`) and Hindi (`hi-IN`) microphone recognition and `#mic-weight` live microphone capture have **not** been verified in live microphone tests; multilingual parsing logic is verified via unit tests.
+
+---
+
+## 16. Offline Functionality and Limitations
+
+- **App Shell:** `app/static/sw.js` (`mandiledger-v7`) caches UI shell assets so the app opens without connectivity, while bypassing `/api/` and `/health`.
+- **Offline Queue:** When offline, push-to-talk is disabled (browser `SpeechRecognition` requires connectivity in Chrome). Typed auction and weight entries are stored in `localStorage` (`ml_offline_queue_v1`) and synced FIFO on reconnect.
+- **Verification Scope:** Offline queue FIFO/retry/storage logic is verified via `tests/test_queue.mjs` (3/3 passed). Live browser `setOffline` network-toggle simulation was not verified in the automated browser tool.
+
+---
+
+## 17. Database Persistence and Backup
+
+SQLite stores five tables (`lots`, `buyers`, `unmatched`, `audit`, `undo_stack`) initialized idempotently on startup (`ledger.init_db()`).
+
+**Online Backup (Docker Compose):**
 
 ```bash
 docker compose exec mandiledger python -c "import sqlite3; src=sqlite3.connect('/data/mandi.db'); dst=sqlite3.connect('/data/mandi.backup.db'); src.backup(dst); dst.close(); src.close()"
 docker cp mandiledger-mandiledger-1:/data/mandi.backup.db ./mandi.backup.db
 ```
 
-Restore by copying the backup file back to `/data/mandi.db` while the container is stopped, ensuring ownership remains `appuser` (`uid=999`).
+**Restore:** Stop the container (`docker compose stop`), copy the backup into the `/data` volume as `mandi.db` owned by `appuser` (`uid=999`), and restart (`docker compose start`).
 
-## Offline Behavior & Voice Limits
+---
 
-- **App shell:** `app/static/sw.js` and `app/static/manifest.webmanifest` cache the UI shell so MandiLedger opens with no signal.
-- **Offline queue:** While offline, push-to-talk is disabled ("Voice needs signal") and typed auction/weight entries are stored in `localStorage` (`ml_offline_queue_v1`). Nothing is settled while offline; queued entries sync FIFO on reconnect.
-- **Multilingual numbers:** `app/parser.py` converts English, Romanized Hindi/Marathi, and Devanagari number words (`0-99`, compound hundreds, `hundred`/`sau`/`shambhar`, `thousand`/`hazaar`, `lakh`) and Devanagari digits (`०-९`), plus context-aware `Lot` matching.
-- **No auth / WhatsApp API:** Prototype has no login/RBAC; WhatsApp sharing uses `https://wa.me/?text=...` links.
+## 18. Deployment Instructions
 
-## Troubleshooting
+> **Note:** Deployment configurations are provided and validated, but live cloud deployment on Render and Vercel has not been executed from this repository yet.
 
-- **Microphone blocked or unavailable:** Use **Google Chrome** on `http://localhost:8000` (or an `https://` origin in production; `SpeechRecognition` requires a secure context) and allow microphone permission when prompted. If unavailable, use the typing box and **Submit** button.
-- **Stale UI after deployment:** Perform a hard reload (`Ctrl+Shift+R`) so `app/static/sw.js` activates the latest cache.
+### Render (Primary — Full-Stack Docker Service)
+[render.yaml](render.yaml) defines a single Docker web service (`mandiledger-api`) serving both FastAPI and `app/static`:
+- **Branch:** `release/mandiledger-final-deploy` | **Region:** `singapore` | **Plan:** `starter`
+- **Persistent Disk:** `mandiledger-data` mounted at `/data` (`1 GB`), `MANDI_DB_PATH=/data/mandi.db`
+- **Health Check:** `/health`
+- **Important:** Render's free ephemeral filesystem does not preserve SQLite across restarts/deploys. A paid Render persistent disk is required and supports **one service instance only**.
+
+### Vercel (Optional Static PWA Frontend + Render Backend Proxy)
+[vercel.json](vercel.json) configures Vercel to serve **only** `app/static` and proxy `/api/:path*` and `/health` to Render. *(Do not deploy the SQLite-backed FastAPI backend as a Vercel Function; serverless functions do not provide durable SQLite storage.)*
+1. Deploy the Render backend first and copy its `.onrender.com` hostname.
+2. Replace `REPLACE_WITH_ACTUAL_RENDER_HOST.onrender.com` in [vercel.json](vercel.json).
+3. In Vercel Project Settings: **Framework Preset:** `Other`, **Root Directory:** `.`, **Output Directory:** `app/static`, **Build Command:** *(none)*.
+
+### Generic Docker Hosting
+Build [Dockerfile](Dockerfile), mount a persistent volume at `/data`, set `MANDI_DB_PATH=/data/mandi.db`, allow dynamic `PORT` binding, configure `/health` checks, and run a **single instance** while using local SQLite.
+
+---
+
+## 19. Known Limitations
+
+- **Directory & Rates:** Farmers (`FARMERS` — 3 seeded entries), crops (`CROPS` — 3 seeded entries), default buyers (`DEFAULT_BUYERS` — 2 seeded entries), and settlement rates (`6%` commission, `₹5/crate` *hamali*) are hardcoded prototype defaults.
+- **No UI Localization:** Switching language (`mr-IN`, `hi-IN`, `en-IN`) changes `SpeechRecognition` and `speechSynthesis` locales; UI text remains in English.
+- **Farmer Voice Button:** `#ask-hisaab` in `farmer.js` speaks a fixed payout summary rather than parsing spoken queries.
+- **WhatsApp Sharing:** Uses `https://wa.me/?text=...` links rather than a WhatsApp Business API integration.
+- **Single-Instance SQLite:** Global in-memory cache (`S`, `BUYERS`) and SQLite file locking require single-worker/single-instance execution.
+
+---
+
+## 20. Security Considerations
+
+- **No Authentication or RBAC:** The current prototype has **no login, session management, or role-based access control**. The `#/role` selector only sets a `localStorage` UI preference (`ml_role`) and is **not** a security boundary.
+- **Unprotected Endpoints:** Any visitor can call `GET /api/state`, `POST /api/command`, `GET /api/export.csv`, or `POST /api/reset` (which wipes the database).
+- **No Farmer Data Isolation:** `#/farmer` lists all farmers in a public dropdown.
+- **Warning:** Do **not** deploy this prototype publicly with real business or farmer records until authentication, authorization, and data isolation are implemented.
+
+---
+
+## 21. Future Scope
+
+- Authentication, role-based access control, and per-farmer data isolation.
+- Database-backed CRUD for farmers, buyers, crops, and configurable market committee rates.
+- Immutable financial revision ledger and normalized relational SQLite/PostgreSQL schema.
+- Farmer transaction history, printable *patti* CSS, and dispute reporting.
+
+---
+
+## 22. Project Documentation References
+
+- [MANDILEDGER_IMPLEMENTATION_AND_VERIFICATION_REPORT.md](MANDILEDGER_IMPLEMENTATION_AND_VERIFICATION_REPORT.md) — Complete implementation, Docker, test, and workflow verification report
+- [HACKATHON_DEMONSTRATION_SCRIPT.md](HACKATHON_DEMONSTRATION_SCRIPT.md) — Three-minute spoken hackathon presentation script
+- [HACKATHON_LIVE_DEMO_RUNBOOK.md](HACKATHON_LIVE_DEMO_RUNBOOK.md) — Step-by-step live demo operator runbook and fallback guide
+- [MANDILEDGER_CURRENT_STATE_AUDIT.md](MANDILEDGER_CURRENT_STATE_AUDIT.md) — Initial technical codebase audit
+- [MANDILEDGER_MASTER_IMPLEMENTATION_ROADMAP.md](MANDILEDGER_MASTER_IMPLEMENTATION_ROADMAP.md) — Long-term production roadmap
